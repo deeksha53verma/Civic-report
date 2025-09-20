@@ -215,7 +215,7 @@ export default function ReportPage() {
           (window as any).map = undefined;
         }
         initMap();
-        // Ensure map sizes properly if container was hidden before
+       // Ensure map sizes properly if container was hidden before
         setTimeout(() => {
           try { (window as any).map && (window as any).map.invalidateSize?.(); } catch {}
         }, 50);

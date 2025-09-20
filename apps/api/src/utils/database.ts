@@ -1,28 +1,31 @@
-import mongoose from 'mongoose';
+import { Pool } from 'pg';
+
+let pool: Pool;
 
 export const connectDB = async (): Promise<void> => {
   try {
-    const mongoURI = process.env.MONGODB_URI || 'mongodb://localhost:27017/civic_reporter';
+    const databaseUrl = process.env.DATABASE_URL || 
+      `postgresql://${process.env.DB_USER || 'username'}:${process.env.DB_PASSWORD || 'password'}@${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || '5432'}/${process.env.DB_NAME || 'civic_reporter'}`;
     
-    const conn = await mongoose.connect(mongoURI, {
-      // Remove deprecated options for newer versions
+    pool = new Pool({
+      connectionString: databaseUrl,
+      ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
     });
 
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
-    
+    // Test the connection
+    const client = await pool.connect();
+    console.log(`PostgreSQL Connected: ${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || '5432'}`);
+    client.release();
+
     // Handle connection events
-    mongoose.connection.on('error', (err) => {
-      console.error('MongoDB connection error:', err);
-    });
-
-    mongoose.connection.on('disconnected', () => {
-      console.log('MongoDB disconnected');
+    pool.on('error', (err) => {
+      console.error('PostgreSQL connection error:', err);
     });
 
     // Graceful shutdown
     process.on('SIGINT', async () => {
-      await mongoose.connection.close();
-      console.log('MongoDB connection closed through app termination');
+      await pool.end();
+      console.log('PostgreSQL connection closed through app termination');
       process.exit(0);
     });
 
@@ -34,9 +37,18 @@ export const connectDB = async (): Promise<void> => {
 
 export const disconnectDB = async (): Promise<void> => {
   try {
-    await mongoose.connection.close();
-    console.log('MongoDB disconnected');
+    if (pool) {
+      await pool.end();
+      console.log('PostgreSQL connection closed');
+    }
   } catch (error) {
-    console.error('Error disconnecting from database:', error);
+    console.error('Error closing database connection:', error);
   }
+};
+
+export const getPool = (): Pool => {
+  if (!pool) {
+    throw new Error('Database not connected. Call connectDB() first.');
+  }
+  return pool;
 };

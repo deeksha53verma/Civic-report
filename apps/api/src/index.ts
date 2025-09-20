@@ -5,14 +5,11 @@ import compression from 'compression';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
-
-// Import routes
-import authRoutes from './routes/auth';
-import reportRoutes from './routes/reports';
-import departmentRoutes from './routes/departments';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 
 // Import utilities
-import { connectDB } from './utils/database';
+import { connectDB, getPool } from './utils/database';
 
 // Load environment variables
 dotenv.config();
@@ -68,10 +65,138 @@ app.get('/health', (req, res) => {
   });
 });
 
-// API routes
-app.use('/api/auth', authRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/departments', departmentRoutes);
+// Initialize database tables
+const initializeDatabase = async () => {
+  const pool = getPool();
+  try {
+    // Create users table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        role VARCHAR(50) DEFAULT 'citizen',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    // Create a default admin user if it doesn't exist
+    const adminExists = await pool.query('SELECT id FROM users WHERE email = $1', ['demo@admin.com']);
+    if (adminExists.rows.length === 0) {
+      const hashedPassword = await bcrypt.hash('admin123', 10);
+      await pool.query(
+        'INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, $4)',
+        ['demo@admin.com', hashedPassword, 'Admin User', 'admin']
+      );
+      console.log('Default admin user created: demo@admin.com / admin123');
+    }
+
+    console.log('Database tables initialized successfully');
+  } catch (error) {
+    console.error('Error initializing database:', error);
+  }
+};
+
+// Login endpoint
+app.post('/api/auth/login', async (req, res): Promise<void> => {
+  try {
+    const { email, password } = req.body;
+    
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    const pool = getPool();
+    const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+    
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    const user = result.rows[0];
+    const isValidPassword = await bcrypt.compare(password, user.password_hash);
+    
+    if (!isValidPassword) {
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    const secret = process.env.JWT_SECRET || 'dev-secret-change-me';
+    const token = jwt.sign(
+      { 
+        sub: user.id, 
+        role: user.role,
+        email: user.email 
+      }, 
+      secret, 
+      { expiresIn: '7d' }
+    );
+
+    const roleMap: Record<string, string> = {
+      'admin': 'admin',
+      'citizen': 'citizen',
+      'department_staff': 'department_staff',
+    };
+
+    res.json({ 
+      token, 
+      role: roleMap[user.role] || 'citizen',
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role
+      }
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Login failed' });
+  }
+});
+
+// Signup endpoint
+app.post('/api/auth/signup', async (req, res) => {
+  try {
+    const { name, email, password, role = 'citizen' } = req.body;
+    
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'Name, email and password are required' });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters long' });
+    }
+
+    const pool = getPool();
+    
+    // Check if user already exists
+    const existingUser = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+    if (existingUser.rows.length > 0) {
+      return res.status(400).json({ error: 'User with this email already exists' });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const result = await pool.query(
+      'INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id, email, name, role',
+      [name, email, hashedPassword, role]
+    );
+
+    const newUser = result.rows[0];
+    res.status(201).json({ 
+      message: 'User created successfully',
+      user: {
+        id: newUser.id,
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role
+      }
+    });
+  } catch (error) {
+    console.error('Signup error:', error);
+    res.status(500).json({ error: 'Signup failed' });
+  }
+});
 
 // 404 handler
 app.use('*', (req, res) => {
@@ -85,40 +210,6 @@ app.use('*', (req, res) => {
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('Global error handler:', err);
   
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
-    const errors = Object.values(err.errors).map((val: any) => val.message);
-    return res.status(400).json({
-      success: false,
-      message: 'Validation Error',
-      errors
-    });
-  }
-
-  // Mongoose duplicate key error
-  if (err.code === 11000) {
-    const field = Object.keys(err.keyValue)[0];
-    return res.status(400).json({
-      success: false,
-      message: `${field} already exists`
-    });
-  }
-
-  // JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid token'
-    });
-  }
-
-  if (err.name === 'TokenExpiredError') {
-    return res.status(401).json({
-      success: false,
-      message: 'Token expired'
-    });
-  }
-
   // Default error
   res.status(err.status || 500).json({
     success: false,
@@ -132,12 +223,15 @@ const startServer = async () => {
     // Connect to database
     await connectDB();
     
+    // Initialize database tables
+    await initializeDatabase();
+    
     // Start listening
     app.listen(PORT, () => {
       console.log(`🚀 Civic Reporter API running on port ${PORT}`);
       console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
       console.log(`🔗 Health check: http://localhost:${PORT}/health`);
-      console.log(`📚 API Documentation: http://localhost:${PORT}/api`);
+      console.log(`🔐 Login endpoint: http://localhost:${PORT}/api/auth/login`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
