@@ -122,7 +122,7 @@ export default function ReportPage() {
   };
 
   const filteredReports = reports.filter(r => 
-    (!filterStatus || r.status === filterStatus) && 
+    r && (!filterStatus || r.status === filterStatus) && 
     (!filterCategory || r.category === filterCategory)
   );
 
@@ -583,8 +583,8 @@ export default function ReportPage() {
 
               {filteredReports.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredReports.map((report) => (
-                    <div key={report._id} className="bg-white rounded-xl border border-gray-200 p-6 hover:shadow-lg transition-all duration-200 hover:border-emerald-300">
+                  {filteredReports.map((report, index) => (
+                    <div key={report.id || `report-${index}`} className="bg-white rounded-xl border border-gray-200 p-6 hover:shadow-lg transition-all duration-200 hover:border-emerald-300">
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-center gap-3">
                           <div className={`w-3 h-3 rounded-full ${
@@ -594,12 +594,12 @@ export default function ReportPage() {
                             report.status === 'RESOLVED' ? 'bg-emerald-500' : 'bg-gray-400'
                           }`}></div>
                           <div>
-                            <h3 className="font-semibold text-gray-900">{report.category}</h3>
-                            <p className="text-sm text-gray-500">{new Date(report.createdAt).toLocaleDateString()}</p>
+                            <h3 className="font-semibold text-gray-900">{report.category || 'Unknown Category'}</h3>
+                            <p className="text-sm text-gray-500">{report.createdAt ? new Date(report.createdAt).toLocaleDateString() : 'Date unavailable'}</p>
                           </div>
                         </div>
-                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(report.status)}`}>
-                          {getDisplayStatus(report.status)}
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(report.status || 'UNKNOWN')}`}>
+                          {getDisplayStatus(report.status || 'UNKNOWN')}
                         </span>
                       </div>
                       
@@ -609,12 +609,12 @@ export default function ReportPage() {
                       
                       <div className="flex items-center justify-between">
                         <div className="text-xs text-gray-500">
-                          ID: {report._id.slice(-8)}
+                          ID: {report.id ? report.id.slice(-8) : 'N/A'}
                         </div>
                         <div className="flex items-center gap-2">
                           <i className="fas fa-map-marker-alt text-gray-400 text-xs"></i>
                           <span className="text-xs text-gray-500">
-                            {report.latitude?.toFixed(4)}, {report.longitude?.toFixed(4)}
+                            {report.latitude?.toFixed(4) || '0.0000'}, {report.longitude?.toFixed(4) || '0.0000'}
                           </span>
                         </div>
                       </div>

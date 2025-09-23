@@ -156,7 +156,7 @@ app.post('/api/auth/login', async (req, res): Promise<void> => {
 });
 
 // Signup endpoint
-app.post('/api/auth/signup', async (req, res) => {
+app.post('/api/auth/signup', async (req, res): Promise<void> => {
   try {
     const { name, email, password, role = 'citizen' } = req.body;
     
