@@ -11,6 +11,12 @@ export default function ReportPage() {
   const [lng, setLng] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
   const [reports, setReports] = React.useState<any[]>([]);
+  
+  // Debug: Track reports state changes
+  React.useEffect(() => {
+    console.log('Reports state updated:', reports);
+    console.log('Reports count:', reports.length);
+  }, [reports]);
   const [view, setView] = React.useState<'map' | 'form' | 'list'>('map');
   const [filterStatus, setFilterStatus] = React.useState("");
   const [filterCategory, setFilterCategory] = React.useState("");
@@ -44,12 +50,20 @@ export default function ReportPage() {
 
   const fetchMyReports = async (authToken: string) => {
     try {
+      console.log('Fetching reports with token:', authToken ? 'Token exists' : 'No token');
       const res = await fetch('http://localhost:4000/api/reports/my-reports', {
         headers: { 'Authorization': `Bearer ${authToken}` }
       });
-      if (!res.ok) throw new Error('Failed to fetch reports');
+      console.log('API Response status:', res.status);
+      if (!res.ok) {
+        const errorText = await res.text();
+        console.error('API Error:', errorText);
+        throw new Error(`Failed to fetch reports: ${res.status} ${errorText}`);
+      }
       const json = await res.json();
-      setReports(json.data.reports || []);
+      console.log('API Response:', json);
+      console.log('Reports data:', json.data?.reports);
+      setReports(json.data?.reports || []);
     } catch (e: any) {
       console.error('Failed to fetch reports:', e.message);
     }

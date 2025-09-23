@@ -184,10 +184,34 @@ app.get('/api/reports/my-reports', authenticateToken, async (req, res) => {
 app.put('/api/reports/:id', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, priority } = req.body;
+    const { status, title, description, category, address } = req.body;
     const updateData: any = {};
-    if (status) updateData.status = status;
-    if (priority) updateData.priority = priority;
+    
+    // Validate status if provided
+    const validStatuses = ['SUBMITTED', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED'];
+    if (status) {
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ error: `Invalid status. Valid values: ${validStatuses.join(', ')}` });
+      }
+      updateData.status = status;
+    }
+    
+    // Allow updating other fields
+    if (title) updateData.title = title;
+    if (description) updateData.description = description;
+    if (category) updateData.category = category;
+    if (address) updateData.address = address;
+    
+    // Check if report exists and user has permission
+    const existingReport = await prisma.report.findUnique({ where: { id } });
+    if (!existingReport) {
+      return res.status(404).json({ error: 'Report not found' });
+    }
+    
+    // Allow admin/staff to update any report, citizens can only update their own
+    if (req.user.role !== 'ADMIN' && req.user.role !== 'STAFF' && existingReport.citizenId !== req.user.sub) {
+      return res.status(403).json({ error: 'Not authorized to update this report' });
+    }
     
     const updated = await prisma.report.update({ 
       where: { id }, 
@@ -195,8 +219,12 @@ app.put('/api/reports/:id', authenticateToken, async (req, res) => {
     });
     io.emit('report:update', updated);
     res.json({ data: { report: updated } });
-  } catch (e) {
-    res.status(400).json({ error: 'Failed to update report' });
+  } catch (e: any) {
+    console.error('Report update error:', e);
+    if (e.code === 'P2025') {
+      return res.status(404).json({ error: 'Report not found' });
+    }
+    res.status(400).json({ error: 'Failed to update report', details: e.message });
   }
 });
 
@@ -251,6 +279,52 @@ app.post('/assignments', async (req, res) => {
     res.status(201).json(assignment);
   } catch (e) {
     res.status(400).json({ error: 'Failed to create assignment' });
+  }
+});
+
+// Update task assignment (for priority, assignee, notes)
+app.put('/api/assignments/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { priority, assigneeId, notes } = req.body;
+    const updateData: any = {};
+    
+    if (priority !== undefined) updateData.priority = parseInt(priority);
+    if (assigneeId !== undefined) updateData.assigneeId = assigneeId;
+    if (notes !== undefined) updateData.notes = notes;
+    
+    const updated = await prisma.taskAssignment.update({ 
+      where: { id }, 
+      data: updateData,
+      include: { report: true, assignee: { select: { name: true, email: true } } }
+    });
+    
+    io.emit('assignment:update', updated);
+    res.json({ data: { assignment: updated } });
+  } catch (e: any) {
+    console.error('Assignment update error:', e);
+    if (e.code === 'P2025') {
+      return res.status(404).json({ error: 'Assignment not found' });
+    }
+    res.status(400).json({ error: 'Failed to update assignment', details: e.message });
+  }
+});
+
+// Get assignments
+app.get('/api/assignments', authenticateToken, async (req, res) => {
+  try {
+    const assignments = await prisma.taskAssignment.findMany({
+      include: {
+        report: { select: { id: true, title: true, category: true, status: true, createdAt: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        department: { select: { id: true, name: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json({ data: { assignments } });
+  } catch (e: any) {
+    console.error('Failed to fetch assignments:', e);
+    res.status(400).json({ error: 'Failed to fetch assignments' });
   }
 });
 
