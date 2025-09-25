@@ -25,13 +25,33 @@ export default function ReportPage() {
   const [notifications, setNotifications] = React.useState<any[]>([]);
   const [user, setUser] = React.useState<any>(null);
   const [photo, setPhoto] = React.useState<File | null>(null);
+  const [loginError, setLoginError] = React.useState<string>("");
+  const [isLoggingIn, setIsLoggingIn] = React.useState(false);
 
   React.useEffect(() => {
     const t = localStorage.getItem('auth_token');
+    console.log('🔐 Auth token from localStorage:', t ? 'Found' : 'Not found');
+    
     if (!t) {
+      console.log('❌ No auth token, redirecting to login');
       router.push('/login');
       return;
     }
+    
+    // Try to decode the JWT to see user info (for debugging)
+    try {
+      const tokenParts = t.split('.');
+      if (tokenParts.length === 3) {
+        const payload = JSON.parse(atob(tokenParts[1]));
+        console.log('🎯 Token payload:', { sub: payload.sub, role: payload.role, exp: payload.exp });
+        console.log('🕒 Token expires:', new Date(payload.exp * 1000));
+        console.log('⏰ Current time:', new Date());
+        console.log('🔍 Token valid:', payload.exp * 1000 > Date.now());
+      }
+    } catch (e) {
+      console.error('❌ Failed to decode token:', e);
+    }
+    
     setToken(t);
     fetchMyReports(t);
     // Try to get current location (optional)
